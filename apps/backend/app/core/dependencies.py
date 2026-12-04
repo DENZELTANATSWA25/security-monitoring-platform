@@ -1,5 +1,6 @@
+
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -7,17 +8,24 @@ from app.models.user import User
 from app.core.security import decode_access_token
 
 
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/api/v1/auth/login"
-)
+# Extract a Bearer JWT from the Authorization header.
+# HTTPBearer matches our JSON-based login API.
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db)
 ):
+    # Reject requests without a Bearer token.
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated"
+        )
 
-    payload = decode_access_token(token)
+    # Validate the JWT using the existing security implementation.
+    payload = decode_access_token(credentials.credentials)
 
     if not payload:
         raise HTTPException(
@@ -41,10 +49,8 @@ async def get_current_user(
             detail="Invalid token"
         )
 
-    user = await db.get(
-        User,
-        user_id_int
-    )
+    # Retrieve the authenticated user.
+    user = await db.get(User, user_id_int)
 
     if not user:
         raise HTTPException(
